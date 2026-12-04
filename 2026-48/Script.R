@@ -8,6 +8,7 @@ library(readxl)
 library(worlddatr)
 library(ggwaffle)
 library(janitor)
+library(ggtext)
 
 catholic_countries <- read_excel("2026-48/catholic_countries.xlsx") |> 
   clean_names() |> 
@@ -113,7 +114,14 @@ miracles = catholic_miracles |>
     catholic_majority == 0 ~ "Non-Catholic Majority",
     catholic_majority == 1 ~ "Catholic Majority",
     TRUE ~ NA
-  ))
+  ),
+  catholic_majority_ITA = factor(case_when(
+    catholic_majority == "Unknown" ~ "Unknown",
+    alpha_3_code == "ITA" ~ "Italy",
+    catholic_majority == "Non-Catholic Majority" ~ "Non-Catholic Majority",
+    catholic_majority == "Catholic Majority" & alpha_3_code != "Italy"~ "Catholic Majority",
+    TRUE ~ NA
+  ), levels = c("Italy", "Catholic Majority", "Non-Catholic Majority", "Unknown")))
 
 miracles |> 
   tabyl(catholic_majority)
@@ -130,7 +138,80 @@ ggplot(waffle_data, aes(x = x, y = y, colour = group)) +
   coord_equal() +
   scale_colour_manual(values = c("red", "lightgray", "white")) +
   theme_waffle() +
-  theme(panel.background = element_rect(fill = "#ffdb9f"),
-        plot.background = element_rect(fill = "#ffdb9f"),
-        legend.background = element_rect(fill = "#ffdb9f")) +
+  theme(panel.background = element_rect(fill = "#FFF7EB"),
+        plot.background = element_rect(fill = "#FFF7EB"),
+        legend.background = element_rect(fill = "#FFF7EB")) +
   labs(x = "", y = "")
+
+miracles |> filter(catholic_majority_ITA != "Unknown") |> 
+  tabyl(catholic_majority_ITA)
+
+waffle_data = waffle_iron(miracles |> 
+                            # filter(!is.na(catholic_majority)) |> 
+                            group_by(catholic_majority_ITA) |>  
+                            slice(seq(1, n(), by= 5)) |> 
+                            ungroup(), 
+                          aes_d(group = catholic_majority_ITA))
+
+
+cross_grid <-
+  expand_grid(
+    x = 1:23,
+    y = 1:35
+  ) |>
+  filter(
+    # Vertical stem
+    x %in% 8:16 |
+      # Crossbeam positioned in upper third
+      (y %in% 21:27)
+  ) |>
+  arrange(desc(y), x)
+
+# Remove 4 cells from the very bottom
+cross_grid <-
+  cross_grid |>
+  anti_join(
+    tibble(
+      x = c(8, 9, 15, 16,
+            8, 16,
+            8, 9, 15, 16,
+            8, 16),
+      y = c(1, 1, 1, 1,
+            2, 2,
+            35, 35, 35, 35,
+            34, 34)
+    ),
+    by = c("x", "y")
+  )
+
+nrow(cross_grid)
+
+ggplot(cross_grid, aes(x, y)) +
+  geom_point(size = 4) +
+  coord_equal() +
+  theme_void()
+
+cross_grid <- cross_grid |>
+  mutate(
+    group = waffle_data$group[seq_len(n())]
+  )
+
+ggplot(cross_grid, aes(x = x, y = y, fill = group)) +
+  geom_waffle(tile_shape = 'square', size = 2, show.legend = FALSE,
+              colour = NA) + 
+  coord_equal() +
+  scale_fill_manual(values = c("gold","red", "gray60", "gray90")) +
+  theme_waffle() +
+  theme(panel.background = element_rect(fill = "#FFF7EB"),
+        plot.background = element_rect(fill = "#FFF7EB"),
+        legend.background = element_rect(fill = "#FFF7EB"),
+        plot.title = element_markdown(size = 14, face = "bold"),
+        plot.subtitle = element_markdown(size = 12)) +
+  labs(x = "", y = "",
+       title = "Most Catholic miracles occur in <span style='color:gray60;'> non-Catholic majority </span> countries",
+       subtitle = "Though over a quarter of all miracles occured in <span style='color:gold;'><b> Italy </b></span>, more than all other<br> 
+       <span style='color:red;'> <b>Catholic majority </b></span> countries combined.  <span style='color:gray80;'><b>
+       Unknown </b></span> locations included. <br>Each square represents 5 miracles."
+       )
+
+ggsave("2026-48/miracles.png")
